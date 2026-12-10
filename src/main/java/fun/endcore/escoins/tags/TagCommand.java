@@ -77,21 +77,12 @@ public class TagCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        // 4. Handle no arguments: /tag
+        // 4. Handle no arguments: /tag or /tags -> open Tags GUI
         if (args.length == 0) {
-            Optional<CosmeticEntry> optTag = cm.getCosmetic(player.getUniqueId(), CosmeticType.TAG);
-            if (optTag.isEmpty() || optTag.get().isExpired()) {
-                mm.sendMessage(player, "tags.no-tag", "{PREFIX}&cYou do not have a tag unlocked to toggle.");
-                return true;
-            }
-
-            CosmeticEntry tag = optTag.get();
-            if (tag.active()) {
-                cm.setCosmeticActive(player.getUniqueId(), CosmeticType.TAG, false);
-                mm.sendMessage(player, "tags.disabled", "{PREFIX}&cYour tag has been &c&ldisabled&c.");
+            if (plugin.getTagGui() != null) {
+                plugin.getTagGui().open(player);
             } else {
-                cm.setCosmeticActive(player.getUniqueId(), CosmeticType.TAG, true);
-                mm.sendMessage(player, "tags.enabled", "{PREFIX}&aYour tag has been &a&lenabled&a.");
+                mm.sendMessage(player, "tags.disabled-server", "{PREFIX}&cTags are currently disabled on this server.");
             }
             return true;
         }
@@ -101,7 +92,7 @@ public class TagCommand implements CommandExecutor, TabCompleter {
         // 5. Handle toggle actions: on, off, toggle
         if (action.equals("on") || action.equals("enable")) {
             Optional<CosmeticEntry> optTag = cm.getCosmetic(player.getUniqueId(), CosmeticType.TAG);
-            if (optTag.isEmpty() || optTag.get().isExpired()) {
+            if (optTag.isEmpty() || optTag.get().isExpired() || !tm.hasTagAccess(player, optTag.get().color())) {
                 mm.sendMessage(player, "tags.no-tag", "{PREFIX}&cYou do not have a tag unlocked to toggle.");
                 return true;
             }
@@ -133,7 +124,7 @@ public class TagCommand implements CommandExecutor, TabCompleter {
 
         if (action.equals("toggle")) {
             Optional<CosmeticEntry> optTag = cm.getCosmetic(player.getUniqueId(), CosmeticType.TAG);
-            if (optTag.isEmpty() || optTag.get().isExpired()) {
+            if (optTag.isEmpty() || optTag.get().isExpired() || !tm.hasTagAccess(player, optTag.get().color())) {
                 mm.sendMessage(player, "tags.no-tag", "{PREFIX}&cYou do not have a tag unlocked to toggle.");
                 return true;
             }
@@ -201,8 +192,8 @@ public class TagCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
-        // Equip as permanent entitlement for the player and activate
-        cm.givePermanentCosmetic(player.getUniqueId(), CosmeticType.TAG, tagId).thenAccept(success -> {
+        // Equip preserving original ownership duration (perm or temp) and keeping other owned tags intact
+        tm.equipTag(player, tagId).thenAccept(success -> {
             if (success) {
                 mm.sendMessage(player, "tags.selected",
                         "{PREFIX}&aSelected &r{TAG_DISPLAY} &aas your active tag!",
@@ -247,6 +238,7 @@ public class TagCommand implements CommandExecutor, TabCompleter {
     private void sendHelp(CommandSender sender) {
         MessageManager mm = plugin.getMessageManager();
         mm.sendMessage(sender, "core.header", "&8&m----------------&r &b&lESCore Tags &8&m----------------");
+        mm.sendMessage(sender, "tags.help-gui", "&e/tags &7- Open your owned tags GUI");
         mm.sendMessage(sender, "tags.help-onoff", "&e/tag <on|off|toggle> &7- Toggle your active tag on or off");
         mm.sendMessage(sender, "tags.help-list", "&e/tag list &7- View all available tags");
         mm.sendMessage(sender, "tags.help-set", "&e/tag set <tag> &7- Equip a tag you have unlocked");

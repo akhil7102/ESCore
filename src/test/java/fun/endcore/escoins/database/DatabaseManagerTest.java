@@ -142,6 +142,29 @@ class DatabaseManagerTest {
                        "is_active = excluded.is_active, " +
                        "updated_at = CURRENT_TIMESTAMP;";
             }
+
+            @Override
+            protected String getCreatePlayerTagsTableSql() {
+                return "CREATE TABLE IF NOT EXISTS escore_player_tags (" +
+                       "uuid VARCHAR(36) NOT NULL, " +
+                       "tag_id VARCHAR(64) NOT NULL, " +
+                       "ownership_type VARCHAR(16) NOT NULL, " +
+                       "expires_at BIGINT, " +
+                       "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " +
+                       "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " +
+                       "PRIMARY KEY (uuid, tag_id)" +
+                       ");";
+            }
+
+            @Override
+            protected String getUpsertPlayerTagSql() {
+                return "INSERT INTO escore_player_tags (uuid, tag_id, ownership_type, expires_at, updated_at) " +
+                       "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) " +
+                       "ON CONFLICT(uuid, tag_id) DO UPDATE SET " +
+                       "ownership_type = excluded.ownership_type, " +
+                       "expires_at = excluded.expires_at, " +
+                       "updated_at = CURRENT_TIMESTAMP;";
+            }
         };
 
         dbManager.initialize();
@@ -393,5 +416,163 @@ class DatabaseManagerTest {
         assertTrue(deleted >= 1);
         List<fun.endcore.escoins.cosmetics.CosmeticEntry> list4 = dbManager.loadCosmetics(uuid);
         assertTrue(list4.isEmpty());
+    }
+
+    @Test
+    void testMultiplePlayerTagsPersistenceAndExpiration() {
+        UUID uuid = UUID.randomUUID();
+        long now = System.currentTimeMillis();
+
+        fun.endcore.escoins.cosmetics.CosmeticEntry permTag = new fun.endcore.escoins.cosmetics.CosmeticEntry(
+                uuid,
+                fun.endcore.escoins.cosmetics.CosmeticType.TAG,
+                "lucky",
+                fun.endcore.escoins.cosmetics.OwnershipType.PERMANENT,
+                null
+        );
+        fun.endcore.escoins.cosmetics.CosmeticEntry tempTag = new fun.endcore.escoins.cosmetics.CosmeticEntry(
+                uuid,
+                fun.endcore.escoins.cosmetics.CosmeticType.TAG,
+                "pro",
+                fun.endcore.escoins.cosmetics.OwnershipType.TEMPORARY,
+                now + 60_000L
+        );
+        fun.endcore.escoins.cosmetics.CosmeticEntry shortTempTag = new fun.endcore.escoins.cosmetics.CosmeticEntry(
+                uuid,
+                fun.endcore.escoins.cosmetics.CosmeticType.TAG,
+                "mythic",
+                fun.endcore.escoins.cosmetics.OwnershipType.TEMPORARY,
+                now + 5_000L
+        );
+
+        assertTrue(dbManager.savePlayerTag(permTag));
+        assertTrue(dbManager.savePlayerTag(tempTag));
+        assertTrue(dbManager.savePlayerTag(shortTempTag));
+
+        List<fun.endcore.escoins.cosmetics.CosmeticEntry> loaded = dbManager.loadPlayerTags(uuid);
+        assertEquals(3, loaded.size());
+
+        // Delete a single tag without affecting the others
+        assertTrue(dbManager.deletePlayerTag(uuid, "pro"));
+        loaded = dbManager.loadPlayerTags(uuid);
+        assertEquals(2, loaded.size());
+        assertTrue(loaded.stream().anyMatch(e -> e.color().equals("lucky")));
+        assertTrue(loaded.stream().anyMatch(e -> e.color().equals("mythic")));
+
+        // Delete expired temporary tags (mythic expires before now + 10s, lucky is permanent)
+        int expiredDeleted = dbManager.deleteExpiredPlayerTags(now + 10_000L);
+        assertEquals(1, expiredDeleted);
+        loaded = dbManager.loadPlayerTags(uuid);
+        assertEquals(1, loaded.size());
+        assertEquals("lucky", loaded.get(0).color());
+
+        // Delete all tags for player
+        assertTrue(dbManager.deleteAllPlayerTags(uuid));
+        assertTrue(dbManager.loadPlayerTags(uuid).isEmpty());
+    }
+
+    @Test
+    void testLegacyTagMigrationFromCosmetics() throws Exception {
+        File legacyDbFile = Files.createTempFile("test_legacy_tags_", ".db").toFile();
+        String legacyUrl = "jdbc:sqlite:" + legacyDbFile.getAbsolutePath();
+        UUID playerUuid = UUID.randomUUID();
+
+        try {
+            // Simulate an older DB that only has escore_player_cosmetics (no escore_player_tags yet)
+            try (Connection c = DriverManager.getConnection(legacyUrl);
+                 var st = c.createStatement()) {
+                st.executeUpdate("CREATE TABLE escore_player_cosmetics (" +
+                        "uuid VARCHAR(36) NOT NULL, " +
+                        "cosmetic_type VARCHAR(32) NOT NULL, " +
+                        "color VARCHAR(32) NOT NULL, " +
+                        "ownership_type VARCHAR(16) NOT NULL, " +
+                        "expires_at BIGINT, " +
+                        "is_active BOOLEAN NOT NULL DEFAULT 1, " +
+                        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " +
+                        "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " +
+                        "PRIMARY KEY (uuid, cosmetic_type));");
+                st.executeUpdate("INSERT INTO escore_player_cosmetics (uuid, cosmetic_type, color, ownership_type, expires_at, is_active) " +
+                        "VALUES ('" + playerUuid + "', 'tag', 'dragon', 'PERMANENT', NULL, 1);");
+            }
+
+            DatabaseManager migratedDb = new DatabaseManager(null) {
+                private Connection conn;
+
+                @Override
+                public void initialize() throws SQLException {
+                    conn = DriverManager.getConnection(legacyUrl);
+                    createTables();
+                }
+
+                @Override
+                public void close() {
+                    try {
+                        if (conn != null && !conn.isClosed()) conn.close();
+                    } catch (SQLException ignored) {}
+                }
+
+                @Override
+                public Connection getConnection() throws SQLException {
+                    if (conn == null || conn.isClosed()) conn = DriverManager.getConnection(legacyUrl);
+                    return conn;
+                }
+
+                @Override
+                protected String getUpsertPlayerSql() {
+                    return "INSERT INTO escoins_players (uuid, username, balance, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(uuid) DO UPDATE SET username = excluded.username, updated_at = CURRENT_TIMESTAMP;";
+                }
+
+                @Override
+                protected String getCreatePlayersTableSql() {
+                    return "CREATE TABLE IF NOT EXISTS escoins_players (uuid VARCHAR(36) PRIMARY KEY, username VARCHAR(16) NOT NULL, balance BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);";
+                }
+
+                @Override
+                protected String getCreateTransactionsTableSql() {
+                    return "CREATE TABLE IF NOT EXISTS escoins_transactions (transaction_id INTEGER PRIMARY KEY AUTOINCREMENT, player_uuid VARCHAR(36) NOT NULL, type VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, balance_before BIGINT NOT NULL, balance_after BIGINT NOT NULL, source VARCHAR(64) NOT NULL, target_uuid VARCHAR(36), timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP);";
+                }
+
+                @Override
+                protected String getCreateLocationsTableSql() {
+                    return "CREATE TABLE IF NOT EXISTS escore_player_locations (uuid VARCHAR(36) PRIMARY KEY, world VARCHAR(64) NOT NULL, x DOUBLE NOT NULL, y DOUBLE NOT NULL, z DOUBLE NOT NULL, yaw FLOAT NOT NULL, pitch FLOAT NOT NULL, has_joined_before INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);";
+                }
+
+                @Override
+                protected String getUpsertLocationSql() {
+                    return "INSERT INTO escore_player_locations (uuid, world, x, y, z, yaw, pitch, has_joined_before, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(uuid) DO UPDATE SET world = excluded.world, updated_at = CURRENT_TIMESTAMP;";
+                }
+
+                @Override
+                protected String getCreateCosmeticsTableSql() {
+                    return "CREATE TABLE IF NOT EXISTS escore_player_cosmetics (uuid VARCHAR(36) NOT NULL, cosmetic_type VARCHAR(32) NOT NULL, color VARCHAR(32) NOT NULL, ownership_type VARCHAR(16) NOT NULL, expires_at BIGINT, is_active BOOLEAN NOT NULL DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (uuid, cosmetic_type));";
+                }
+
+                @Override
+                protected String getUpsertCosmeticSql() {
+                    return "INSERT INTO escore_player_cosmetics (uuid, cosmetic_type, color, ownership_type, expires_at, is_active, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(uuid, cosmetic_type) DO UPDATE SET color = excluded.color, updated_at = CURRENT_TIMESTAMP;";
+                }
+
+                @Override
+                protected String getCreatePlayerTagsTableSql() {
+                    return "CREATE TABLE IF NOT EXISTS escore_player_tags (uuid VARCHAR(36) NOT NULL, tag_id VARCHAR(64) NOT NULL, ownership_type VARCHAR(16) NOT NULL, expires_at BIGINT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (uuid, tag_id));";
+                }
+
+                @Override
+                protected String getUpsertPlayerTagSql() {
+                    return "INSERT INTO escore_player_tags (uuid, tag_id, ownership_type, expires_at, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(uuid, tag_id) DO UPDATE SET ownership_type = excluded.ownership_type, expires_at = excluded.expires_at, updated_at = CURRENT_TIMESTAMP;";
+                }
+            };
+
+            migratedDb.initialize();
+            List<fun.endcore.escoins.cosmetics.CosmeticEntry> migrated = migratedDb.loadPlayerTags(playerUuid);
+            assertEquals(1, migrated.size());
+            assertEquals("dragon", migrated.get(0).color());
+            assertEquals(fun.endcore.escoins.cosmetics.OwnershipType.PERMANENT, migrated.get(0).ownershipType());
+            migratedDb.close();
+        } finally {
+            if (legacyDbFile.exists()) {
+                legacyDbFile.delete();
+            }
+        }
     }
 }

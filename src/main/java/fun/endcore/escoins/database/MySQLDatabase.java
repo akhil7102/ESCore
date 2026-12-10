@@ -166,4 +166,27 @@ public class MySQLDatabase extends DatabaseManager {
                "is_active = VALUES(is_active), " +
                "updated_at = CURRENT_TIMESTAMP;";
     }
+
+    @Override
+    protected String getCreatePlayerTagsTableSql() {
+        return "CREATE TABLE IF NOT EXISTS escore_player_tags (" +
+               "uuid VARCHAR(36) NOT NULL, " +
+               "tag_id VARCHAR(64) NOT NULL, " +
+               "ownership_type VARCHAR(16) NOT NULL, " +
+               "expires_at BIGINT, " +
+               "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " +
+               "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, " +
+               "PRIMARY KEY (uuid, tag_id)" +
+               ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+    }
+
+    @Override
+    protected String getUpsertPlayerTagSql() {
+        return "INSERT INTO escore_player_tags (uuid, tag_id, ownership_type, expires_at, updated_at) " +
+               "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) " +
+               "ON DUPLICATE KEY UPDATE " +
+               "ownership_type = VALUES(ownership_type), " +
+               "expires_at = VALUES(expires_at), " +
+               "updated_at = CURRENT_TIMESTAMP;";
+    }
 }

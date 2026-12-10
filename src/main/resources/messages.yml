@@ -192,6 +192,9 @@ tags:
   disabled-server: "{PREFIX}&cTags are currently disabled on this server."
   invalid-tag: "{PREFIX}&cInvalid tag '&e{TAG}&c'. Available tags: &7{TAGS}"
   selected: "{PREFIX}&aSelected &r{TAG_DISPLAY} &aas your active tag!"
+  unequipped: "{PREFIX}&cUnequipped your &r{TAG_DISPLAY} &ctag."
+  removed-specific: "{PREFIX}&aRemoved &r{TAG} &atag from &e{PLAYER}&a."
+  target-removed-specific: "{PREFIX}&cYour &r{TAG} &ctag has been removed."
   not-owned: "{PREFIX}&cYou do not have access to the '&e{TAG}&c' tag."
   usage: "{PREFIX}&cUsage: /tag <on|off|toggle|list|set <tag>>"
   set-usage: "{PREFIX}&cUsage: /tag set <tag_id>"
@@ -200,11 +203,18 @@ tags:
   list-entry-owned: "&8- &r{TAG_DISPLAY} &7(&e{TAG_NAME}&7) &a✔"
   list-entry-locked: "&8- &r{TAG_DISPLAY} &7(&e{TAG_NAME}&7) &c✖"
   list-footer: "&8&m------------------------------------------------"
+  help-gui: "&e/tags &7- Open your owned tags GUI"
   help-onoff: "&e/tag <on|off|toggle> &7- Toggle your active tag on or off"
   help-list: "&e/tag list &7- View all available tags"
   help-set: "&e/tag set <tag> &7- Equip a tag you have unlocked"
   help-give: "&e/tag give <player> <tag_id> <perm|temp <duration>> &7- Grant a tag to a player"
   help-remove: "&e/tag remove <player> [tag_id] &7- Remove a tag from a player"
+  gui:
+    title: "&8&lPlayer Tags"
+    empty-name: "&c&lNo Tags Owned"
+    empty-lore:
+      - "&7You do not own any tags yet."
+      - "&7Unlock tags from crates or the shop!"
 
 # BuiltByBit Update Notifier Messages
 update:

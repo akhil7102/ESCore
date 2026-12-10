@@ -14,6 +14,7 @@ import org.bukkit.scoreboard.Team;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
@@ -35,6 +36,12 @@ public class CosmeticManager {
 
     // Active in-memory cosmetic entitlements per player: UUID -> (CosmeticType -> CosmeticEntry)
     private final Map<UUID, Map<CosmeticType, CosmeticEntry>> activeCosmetics = new ConcurrentHashMap<>();
+
+    // All owned tag entitlements per online player: UUID -> (tagIdLower -> CosmeticEntry)
+    private final Map<UUID, Map<String, CosmeticEntry>> ownedTags = new ConcurrentHashMap<>();
+
+    // Per-player serialized DB write chains to keep rapid equip/unequip persistence ordered
+    private final Map<UUID, CompletableFuture<Void>> pendingCosmeticWrites = new ConcurrentHashMap<>();
 
     // Periodic task for checking online player temporary expirations
     private BukkitTask expirationTask;
@@ -105,6 +112,8 @@ public class CosmeticManager {
             removePlayerGlow(online);
         }
         activeCosmetics.clear();
+        ownedTags.clear();
+        pendingCosmeticWrites.clear();
     }
 
     // ========================================================
@@ -118,7 +127,6 @@ public class CosmeticManager {
                 List<CosmeticEntry> entries = plugin.getDatabaseManager().loadCosmetics(uuid);
                 Map<CosmeticType, CosmeticEntry> map = new ConcurrentHashMap<>();
 
-                long now = System.currentTimeMillis();
                 for (CosmeticEntry entry : entries) {
                     if (entry.isExpired()) {
                         plugin.getDatabaseManager().deleteCosmetic(uuid, entry.type());
@@ -127,12 +135,49 @@ public class CosmeticManager {
                     }
                 }
 
-                activeCosmetics.put(uuid, map);
+                List<CosmeticEntry> tagEntries = plugin.getDatabaseManager().loadPlayerTags(uuid);
+                Map<String, CosmeticEntry> tagMap = new ConcurrentHashMap<>();
+                for (CosmeticEntry tagEntry : tagEntries) {
+                    if (tagEntry.isExpired()) {
+                        plugin.getDatabaseManager().deletePlayerTag(uuid, tagEntry.color());
+                    } else {
+                        tagMap.put(tagEntry.color().toLowerCase(), tagEntry);
+                    }
+                }
 
-                // Apply player glow if active
+                activeCosmetics.put(uuid, map);
+                ownedTags.put(uuid, tagMap);
+
+                // Apply player glow if active & validate equipped tag ownership
                 CosmeticEntry glow = map.get(CosmeticType.PLAYER_GLOW);
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (!player.isOnline()) return;
+
+                    CosmeticEntry activeTagEntry = map.get(CosmeticType.TAG);
+                    if (activeTagEntry != null) {
+                        String tagId = activeTagEntry.color().toLowerCase();
+                        CosmeticEntry dbOwnedTag = tagMap.get(tagId);
+                        boolean hasPerm = plugin.getTagManager() != null && plugin.getTagManager().hasPermissionAccess(player, tagId);
+                        boolean tagExists = plugin.getTagManager() != null && plugin.getTagManager().isValidTag(tagId);
+
+                        if (!tagExists || (dbOwnedTag == null && !hasPerm)) {
+                            map.remove(CosmeticType.TAG);
+                            enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().deleteCosmetic(uuid, CosmeticType.TAG));
+                        } else if (dbOwnedTag != null && (dbOwnedTag.ownershipType() != activeTagEntry.ownershipType()
+                                || !Objects.equals(dbOwnedTag.expiresAt(), activeTagEntry.expiresAt()))) {
+                            CosmeticEntry synced = new CosmeticEntry(
+                                    uuid,
+                                    CosmeticType.TAG,
+                                    tagId,
+                                    dbOwnedTag.ownershipType(),
+                                    dbOwnedTag.expiresAt(),
+                                    activeTagEntry.active(),
+                                    dbOwnedTag.createdAt()
+                            );
+                            map.put(CosmeticType.TAG, synced);
+                            enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().saveCosmetic(synced));
+                        }
+                    }
 
                     if (glow != null && !glow.isExpired() && glow.active() && playerGlowEnabled) {
                         applyPlayerGlow(player, glow.color());
@@ -169,7 +214,13 @@ public class CosmeticManager {
     public void onPlayerQuit(Player player) {
         removePlayerGlow(player);
         // Clean up in-memory cache on quit
-        activeCosmetics.remove(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        activeCosmetics.remove(uuid);
+        ownedTags.remove(uuid);
+        CompletableFuture<Void> tail = pendingCosmeticWrites.get(uuid);
+        if (tail == null || tail.isDone()) {
+            pendingCosmeticWrites.remove(uuid, tail);
+        }
     }
 
     public void onPlayerWorldChange(Player player) {
@@ -209,33 +260,80 @@ public class CosmeticManager {
         // Runs every 200 ticks (10 seconds) on main thread - only checks online players with temporary cosmetics
         this.expirationTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (Player player : Bukkit.getOnlinePlayers()) {
-                Map<CosmeticType, CosmeticEntry> map = activeCosmetics.get(player.getUniqueId());
-                if (map == null || map.isEmpty()) continue;
+                UUID uuid = player.getUniqueId();
+                boolean tagExpired = false;
+                String expiredActiveTagId = null;
 
-                for (CosmeticType type : CosmeticType.values()) {
-                    CosmeticEntry entry = map.get(type);
-                    if (entry != null && entry.ownershipType() == OwnershipType.TEMPORARY && entry.isExpired()) {
-                        // Expired!
-                        map.remove(type);
-                        if (type == CosmeticType.PLAYER_GLOW) {
-                            removePlayerGlow(player);
+                Map<CosmeticType, CosmeticEntry> map = activeCosmetics.get(uuid);
+                if (map != null && !map.isEmpty()) {
+                    for (CosmeticType type : CosmeticType.values()) {
+                        CosmeticEntry entry = map.get(type);
+                        if (entry != null && entry.ownershipType() == OwnershipType.TEMPORARY && entry.isExpired()) {
+                            // Expired!
+                            map.remove(type);
+                            if (type == CosmeticType.PLAYER_GLOW) {
+                                removePlayerGlow(player);
+                            }
+
+                            if (type == CosmeticType.TAG) {
+                                tagExpired = true;
+                                expiredActiveTagId = entry.color().toLowerCase();
+                                Map<String, CosmeticEntry> tagMap = ownedTags.get(uuid);
+                                if (tagMap != null) {
+                                    tagMap.remove(expiredActiveTagId);
+                                }
+                                String removedTagId = expiredActiveTagId;
+                                enqueueCosmeticDbWrite(uuid, () -> {
+                                    plugin.getDatabaseManager().deletePlayerTag(uuid, removedTagId);
+                                    return plugin.getDatabaseManager().deleteCosmetic(uuid, type);
+                                });
+                            } else {
+                                enqueueCosmeticDbWrite(uuid, () ->
+                                        plugin.getDatabaseManager().deleteCosmetic(uuid, type)
+                                );
+                            }
+
+                            if (plugin.isDebugCosmeticsEnabled()) {
+                                plugin.getLogger().info("[DEBUG Cosmetics] Expired " + type + " for player " + player.getName());
+                            }
+
+                            // Notify player
+                            plugin.getMessageManager().sendMessage(player, "cosmetics.expired",
+                                    "{PREFIX}&cYour &e{TYPE} &ccosmetic has expired.",
+                                    "{TYPE}", type.getDisplayName()
+                            );
                         }
-
-                        // Remove from DB asynchronously
-                        CompletableFuture.runAsync(() ->
-                                plugin.getDatabaseManager().deleteCosmetic(player.getUniqueId(), type)
-                        );
-
-                        if (plugin.isDebugCosmeticsEnabled()) {
-                            plugin.getLogger().info("[DEBUG Cosmetics] Expired " + type + " for player " + player.getName());
-                        }
-
-                        // Notify player
-                        plugin.getMessageManager().sendMessage(player, "cosmetics.expired",
-                                "{PREFIX}&cYour &e{TYPE} &ccosmetic has expired.",
-                                "{TYPE}", type.getDisplayName()
-                        );
                     }
+                }
+
+                // Also check unequipped temporary tags in ownedTags
+                Map<String, CosmeticEntry> tagMap = ownedTags.get(uuid);
+                if (tagMap != null && !tagMap.isEmpty()) {
+                    List<String> expiredTagIds = new ArrayList<>();
+                    for (Map.Entry<String, CosmeticEntry> te : tagMap.entrySet()) {
+                        CosmeticEntry entry = te.getValue();
+                        if (entry.ownershipType() == OwnershipType.TEMPORARY && entry.isExpired()) {
+                            expiredTagIds.add(te.getKey());
+                        }
+                    }
+                    for (String expiredId : expiredTagIds) {
+                        tagMap.remove(expiredId);
+                        tagExpired = true;
+                        enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().deletePlayerTag(uuid, expiredId));
+                        if (plugin.isDebugCosmeticsEnabled()) {
+                            plugin.getLogger().info("[DEBUG Cosmetics] Expired owned tag " + expiredId + " for player " + player.getName());
+                        }
+                        if (!expiredId.equalsIgnoreCase(expiredActiveTagId)) {
+                            plugin.getMessageManager().sendMessage(player, "cosmetics.expired",
+                                    "{PREFIX}&cYour &e{TYPE} &ccosmetic has expired.",
+                                    "{TYPE}", CosmeticType.TAG.getDisplayName()
+                            );
+                        }
+                    }
+                }
+
+                if (tagExpired && plugin.getTagGui() != null) {
+                    plugin.getTagGui().refreshIfOpen(player);
                 }
             }
         }, 200L, 200L);
@@ -444,10 +542,151 @@ public class CosmeticManager {
             });
         }
 
-        // Persist active state to database asynchronously
-        return CompletableFuture.supplyAsync(() ->
+        // Persist active state to database asynchronously (ordered per player)
+        return enqueueCosmeticDbWrite(uuid, () ->
                 plugin.getDatabaseManager().updateCosmeticActive(uuid, type, active)
         );
+    }
+
+    /**
+     * Gets all active, non-expired DB-owned tags for a player (keyed by lowercase tag ID).
+     */
+    public Map<String, CosmeticEntry> getOwnedTagsMap(UUID uuid) {
+        if (uuid == null) return Collections.emptyMap();
+
+        Map<String, CosmeticEntry> cached = ownedTags.get(uuid);
+        if (cached != null) {
+            Map<String, CosmeticEntry> valid = new LinkedHashMap<>();
+            List<String> expiredKeys = null;
+            for (Map.Entry<String, CosmeticEntry> e : cached.entrySet()) {
+                if (e.getValue().isExpired()) {
+                    if (expiredKeys == null) expiredKeys = new ArrayList<>();
+                    expiredKeys.add(e.getKey());
+                } else {
+                    valid.put(e.getKey(), e.getValue());
+                }
+            }
+            if (expiredKeys != null) {
+                for (String key : expiredKeys) {
+                    cached.remove(key);
+                    enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().deletePlayerTag(uuid, key));
+                }
+            }
+            return Collections.unmodifiableMap(valid);
+        }
+
+        // Offline or not yet cached: load from DB
+        List<CosmeticEntry> loaded = plugin.getDatabaseManager().loadPlayerTags(uuid);
+        Map<String, CosmeticEntry> valid = new LinkedHashMap<>();
+        for (CosmeticEntry entry : loaded) {
+            if (entry.isExpired()) {
+                enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().deletePlayerTag(uuid, entry.color()));
+            } else {
+                valid.put(entry.color().toLowerCase(), entry);
+            }
+        }
+        return Collections.unmodifiableMap(valid);
+    }
+
+    /**
+     * Gets a specific active, non-expired DB-owned tag entry for a player.
+     */
+    public Optional<CosmeticEntry> getOwnedTag(UUID uuid, String tagId) {
+        if (uuid == null || tagId == null) return Optional.empty();
+        return Optional.ofNullable(getOwnedTagsMap(uuid).get(tagId.trim().toLowerCase()));
+    }
+
+    /**
+     * Checks if a player owns a specific non-expired DB tag entitlement.
+     */
+    public boolean hasOwnedTag(UUID uuid, String tagId) {
+        return getOwnedTag(uuid, tagId).isPresent();
+    }
+
+    /**
+     * Synchronously equips a tag in memory and persists the active tag selection asynchronously.
+     * Preserves all other owned tags in escore_player_tags.
+     */
+    public CompletableFuture<Boolean> equipTag(UUID uuid, String tagId, OwnershipType ownershipType, Long expiresAt) {
+        if (uuid == null || tagId == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        String clean = tagId.trim().toLowerCase();
+        OwnershipType resolvedType = ownershipType != null ? ownershipType : OwnershipType.PERMANENT;
+        Long resolvedExpiry = resolvedType == OwnershipType.TEMPORARY ? expiresAt : null;
+
+        CosmeticEntry equipped = new CosmeticEntry(
+                uuid,
+                CosmeticType.TAG,
+                clean,
+                resolvedType,
+                resolvedExpiry,
+                true,
+                System.currentTimeMillis()
+        );
+
+        activeCosmetics.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(CosmeticType.TAG, equipped);
+        return enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().saveCosmetic(equipped));
+    }
+
+    /**
+     * Clears the player's equipped tag if it matches the given tag ID (used when a permission is revoked).
+     */
+    public void clearActiveTagIfMatches(UUID uuid, String tagId) {
+        if (uuid == null || tagId == null) return;
+        Map<CosmeticType, CosmeticEntry> map = activeCosmetics.get(uuid);
+        if (map != null) {
+            CosmeticEntry current = map.get(CosmeticType.TAG);
+            if (current != null && current.color().equalsIgnoreCase(tagId)) {
+                map.remove(CosmeticType.TAG);
+                enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().deleteCosmetic(uuid, CosmeticType.TAG));
+            }
+        }
+    }
+
+    /**
+     * Removes a single owned tag from a player, unequipping it if it was currently active.
+     */
+    public CompletableFuture<Boolean> removePlayerTag(UUID uuid, String tagId) {
+        if (uuid == null || tagId == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        String clean = tagId.trim().toLowerCase();
+
+        Map<String, CosmeticEntry> tagMap = ownedTags.get(uuid);
+        if (tagMap != null) {
+            tagMap.remove(clean);
+        }
+
+        Map<CosmeticType, CosmeticEntry> map = activeCosmetics.get(uuid);
+        boolean unequipInCache = false;
+        if (map != null) {
+            CosmeticEntry current = map.get(CosmeticType.TAG);
+            if (current != null && current.color().equalsIgnoreCase(clean)) {
+                map.remove(CosmeticType.TAG);
+                unequipInCache = true;
+            }
+        }
+
+        final boolean cacheWasLoaded = (map != null);
+        final boolean shouldDeleteEquipped = unequipInCache;
+
+        return enqueueCosmeticDbWrite(uuid, () -> {
+            boolean deletedTag = plugin.getDatabaseManager().deletePlayerTag(uuid, clean);
+            boolean deletedEquipped = false;
+            if (shouldDeleteEquipped) {
+                deletedEquipped = plugin.getDatabaseManager().deleteCosmetic(uuid, CosmeticType.TAG);
+            } else if (!cacheWasLoaded) {
+                List<CosmeticEntry> dbCosmetics = plugin.getDatabaseManager().loadCosmetics(uuid);
+                for (CosmeticEntry ce : dbCosmetics) {
+                    if (ce.type() == CosmeticType.TAG && ce.color().equalsIgnoreCase(clean)) {
+                        deletedEquipped = plugin.getDatabaseManager().deleteCosmetic(uuid, CosmeticType.TAG);
+                        break;
+                    }
+                }
+            }
+            return deletedTag || deletedEquipped;
+        });
     }
 
     public CosmeticColor getChatColor(String name) {
@@ -509,7 +748,20 @@ public class CosmeticManager {
     }
 
     private CompletableFuture<Boolean> saveAndApply(UUID uuid, CosmeticEntry entry) {
-        return CompletableFuture.supplyAsync(() -> plugin.getDatabaseManager().saveCosmetic(entry))
+        if (entry.type() == CosmeticType.TAG) {
+            Map<String, CosmeticEntry> tagMap = ownedTags.get(uuid);
+            if (tagMap != null) {
+                tagMap.put(entry.color().toLowerCase(), entry);
+            }
+            activeCosmetics.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(CosmeticType.TAG, entry);
+            return enqueueCosmeticDbWrite(uuid, () -> {
+                boolean savedOwned = plugin.getDatabaseManager().savePlayerTag(entry);
+                boolean savedEquipped = plugin.getDatabaseManager().saveCosmetic(entry);
+                return savedOwned && savedEquipped;
+            });
+        }
+
+        return enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().saveCosmetic(entry))
                 .thenApply(success -> {
                     if (success) {
                         // Update in-memory cache
@@ -530,13 +782,24 @@ public class CosmeticManager {
     }
 
     public CompletableFuture<Boolean> removeCosmetic(UUID uuid, CosmeticType type) {
-        return CompletableFuture.supplyAsync(() -> plugin.getDatabaseManager().deleteCosmetic(uuid, type))
-                .thenApply(success -> {
-                    Map<CosmeticType, CosmeticEntry> map = activeCosmetics.get(uuid);
-                    if (map != null) {
-                        map.remove(type);
-                    }
+        Map<CosmeticType, CosmeticEntry> map = activeCosmetics.get(uuid);
+        if (map != null) {
+            map.remove(type);
+        }
+        if (type == CosmeticType.TAG) {
+            Map<String, CosmeticEntry> tagMap = ownedTags.get(uuid);
+            if (tagMap != null) {
+                tagMap.clear();
+            }
+            return enqueueCosmeticDbWrite(uuid, () -> {
+                boolean deletedTags = plugin.getDatabaseManager().deleteAllPlayerTags(uuid);
+                boolean deletedActive = plugin.getDatabaseManager().deleteCosmetic(uuid, CosmeticType.TAG);
+                return deletedTags || deletedActive;
+            });
+        }
 
+        return enqueueCosmeticDbWrite(uuid, () -> plugin.getDatabaseManager().deleteCosmetic(uuid, type))
+                .thenApply(success -> {
                     Player player = Bukkit.getPlayer(uuid);
                     if (player != null && player.isOnline()) {
                         Bukkit.getScheduler().runTask(plugin, () -> {
@@ -547,6 +810,24 @@ public class CosmeticManager {
                     }
                     return success;
                 });
+    }
+
+    private CompletableFuture<Boolean> enqueueCosmeticDbWrite(UUID uuid, Supplier<Boolean> dbWrite) {
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        pendingCosmeticWrites.compute(uuid, (id, prev) -> {
+            CompletableFuture<Void> base = (prev == null)
+                    ? CompletableFuture.completedFuture(null)
+                    : prev.exceptionally(ex -> null);
+            return base.thenRunAsync(() -> {
+                try {
+                    result.complete(Boolean.TRUE.equals(dbWrite.get()));
+                } catch (Throwable t) {
+                    plugin.getLogger().log(Level.SEVERE, "Failed async cosmetic DB operation for " + uuid, t);
+                    result.complete(false);
+                }
+            });
+        });
+        return result;
     }
 
     public boolean isChatColorEnabled() {

@@ -97,13 +97,17 @@ public class MessageManager {
         matcher.appendTail(sb);
         String processed = sb.toString();
 
-        // If string contains MiniMessage tags (<...>) and doesn't contain legacy codes (&), parse with MiniMessage
-        if (processed.contains("<") && processed.contains(">") && !processed.contains("&")) {
+        // If string contains MiniMessage tags (<...>) and doesn't contain legacy codes (& or §), parse with MiniMessage
+        if (processed.contains("<") && processed.contains(">") && !processed.contains("&") && !processed.contains("§")) {
             try {
                 return miniMessage.deserialize(processed);
             } catch (Exception ignored) {
                 // Fallback to legacy
             }
+        }
+
+        if (processed.indexOf('§') >= 0) {
+            processed = processed.replace('§', '&');
         }
 
         return legacySerializer.deserialize(processed);

@@ -43,6 +43,7 @@ public class ESCoins extends JavaPlugin {
     private fun.endcore.escoins.chat.ChatManager chatManager;
     private fun.endcore.escoins.cosmetics.CosmeticManager cosmeticManager;
     private fun.endcore.escoins.tags.TagManager tagManager;
+    private fun.endcore.escoins.tags.TagGui tagGui;
     private fun.endcore.escoins.update.UpdateChecker updateChecker;
     private ESCoinsAPI api;
 
@@ -86,16 +87,20 @@ public class ESCoins extends JavaPlugin {
             // 7. Cosmetic Entitlements System (Chat Colors, Player Glow & Tags)
             this.cosmeticManager = new fun.endcore.escoins.cosmetics.CosmeticManager(this);
 
-            // 7. Commands Registration
+            // 8. Interactive Tags GUI
+            this.tagGui = new fun.endcore.escoins.tags.TagGui(this);
+
+            // 9. Commands Registration
             registerCommands();
 
-            // 8. Chat Management System
+            // 10. Chat Management System
             this.chatManager = new fun.endcore.escoins.chat.ChatManager(this);
 
-            // 9. Listeners Registration
+            // 11. Listeners Registration
             getServer().getPluginManager().registerEvents(new PlayerConnectionListener(this), this);
             getServer().getPluginManager().registerEvents(new fun.endcore.escoins.listener.DeathMessagesListener(this), this);
             getServer().getPluginManager().registerEvents(new fun.endcore.escoins.listener.ChatListener(this), this);
+            getServer().getPluginManager().registerEvents(new fun.endcore.escoins.listener.TagGuiListener(this), this);
 
             // 10. ClearLag Initialization
             this.clearLagManager = new ClearLagManager(this);
@@ -157,7 +162,11 @@ public class ESCoins extends JavaPlugin {
             cosmeticManager = null;
         }
 
-        // Stop Tags
+        // Stop Tags GUI & Tags
+        if (tagGui != null) {
+            tagGui.closeAllOpenMenus();
+            tagGui = null;
+        }
         if (tagManager != null) {
             tagManager.stop();
             tagManager = null;
@@ -451,6 +460,10 @@ public class ESCoins extends JavaPlugin {
 
     public fun.endcore.escoins.tags.TagManager getTagManager() {
         return tagManager;
+    }
+
+    public fun.endcore.escoins.tags.TagGui getTagGui() {
+        return tagGui;
     }
 
     public fun.endcore.escoins.update.UpdateChecker getUpdateChecker() {

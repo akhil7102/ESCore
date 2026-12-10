@@ -2,13 +2,16 @@ package fun.endcore.escoins.tags;
 
 import fun.endcore.escoins.ESCoins;
 import fun.endcore.escoins.cosmetics.CosmeticEntry;
+import fun.endcore.escoins.cosmetics.CosmeticManager;
 import fun.endcore.escoins.cosmetics.CosmeticType;
+import fun.endcore.escoins.cosmetics.OwnershipType;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 
 /**
@@ -104,32 +107,128 @@ public class TagManager {
     }
 
     /**
-     * Checks if a player has access to equip a tag (either via active cosmetic ownership or permission).
+     * Checks if a player has permission-based access to a tag.
      */
-    public boolean hasTagAccess(Player player, String tagId) {
+    public boolean hasPermissionAccess(Player player, String tagId) {
         if (player == null || tagId == null) return false;
         String clean = tagId.trim().toLowerCase();
         TagDefinition def = getTag(clean);
         if (def == null) return false;
 
+        return player.hasPermission(def.permission()) ||
+               player.hasPermission("tags.use.*") ||
+               player.hasPermission("escore.tags.use." + clean) ||
+               player.hasPermission("escore.tags.*") ||
+               player.hasPermission("escoins.admin") ||
+               player.isOp();
+    }
+
+    /**
+     * Checks if a player has access to equip a tag (either via active cosmetic ownership or permission).
+     */
+    public boolean hasTagAccess(Player player, String tagId) {
+        if (player == null || tagId == null) return false;
+        String clean = tagId.trim().toLowerCase();
+        if (getTag(clean) == null) return false;
+
         // 1. Permission check
-        if (player.hasPermission(def.permission()) ||
-            player.hasPermission("tags.use.*") ||
-            player.hasPermission("escore.tags.use." + clean) ||
-            player.hasPermission("escore.tags.*") ||
-            player.hasPermission("escoins.admin") ||
-            player.isOp()) {
+        if (hasPermissionAccess(player, clean)) {
             return true;
         }
 
-        // 2. Cosmetic ownership check
-        if (plugin.getCosmeticManager() != null) {
-            Optional<CosmeticEntry> opt = plugin.getCosmeticManager().getCosmetic(player.getUniqueId(), CosmeticType.TAG);
-            if (opt.isPresent() && opt.get().color().equalsIgnoreCase(clean) && !opt.get().isExpired()) {
-                return true;
-            }
+        // 2. Database-backed tag ownership check (non-expired permanent or temporary)
+        if (plugin.getCosmeticManager() != null && plugin.getCosmeticManager().hasOwnedTag(player.getUniqueId(), clean)) {
+            return true;
         }
 
         return false;
+    }
+
+    /**
+     * Returns all tags currently owned by the player (sorted by tags.yml order).
+     * Includes permanent (permission or DB) and active non-expired temporary tags.
+     * Excludes locked/unowned and expired tags.
+     */
+    public List<OwnedTag> getOwnedTags(Player player) {
+        if (player == null) return List.of();
+        CosmeticManager cm = plugin.getCosmeticManager();
+        Map<String, CosmeticEntry> dbTags = cm != null
+                ? cm.getOwnedTagsMap(player.getUniqueId())
+                : Collections.emptyMap();
+        String activeTagId = getActiveTag(player.getUniqueId());
+
+        List<OwnedTag> result = new ArrayList<>();
+        boolean activeStillOwned = false;
+
+        for (TagDefinition def : getTagsSorted()) {
+            String id = def.id().toLowerCase();
+            CosmeticEntry dbEntry = dbTags.get(id);
+            boolean hasPerm = hasPermissionAccess(player, id);
+
+            if (dbEntry == null && !hasPerm) {
+                continue;
+            }
+
+            OwnershipType ownership = OwnershipType.PERMANENT;
+            Long expiresAt = null;
+            if (dbEntry != null && !dbEntry.isExpired()) {
+                ownership = dbEntry.ownershipType();
+                expiresAt = dbEntry.expiresAt();
+            }
+
+            boolean equipped = activeTagId != null && activeTagId.equalsIgnoreCase(id);
+            if (equipped) {
+                activeStillOwned = true;
+            }
+
+            result.add(new OwnedTag(def, ownership, expiresAt, equipped));
+        }
+
+        if (activeTagId != null && !activeStillOwned && cm != null) {
+            cm.clearActiveTagIfMatches(player.getUniqueId(), activeTagId);
+        }
+
+        return result;
+    }
+
+    /**
+     * Equips an owned tag for the player, updating active state immediately in memory
+     * while preserving ownership metadata (including temporary expiration) and other owned tags.
+     */
+    public CompletableFuture<Boolean> equipTag(Player player, String tagId) {
+        if (player == null || tagId == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        String clean = tagId.trim().toLowerCase();
+        TagDefinition def = getTag(clean);
+        CosmeticManager cm = plugin.getCosmeticManager();
+        if (def == null || cm == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+
+        Optional<CosmeticEntry> dbOwned = cm.getOwnedTag(player.getUniqueId(), clean);
+        boolean hasPerm = hasPermissionAccess(player, clean);
+        if (dbOwned.isEmpty() && !hasPerm) {
+            return CompletableFuture.completedFuture(false);
+        }
+
+        OwnershipType ownership = OwnershipType.PERMANENT;
+        Long expiresAt = null;
+        if (dbOwned.isPresent() && !dbOwned.get().isExpired()) {
+            ownership = dbOwned.get().ownershipType();
+            expiresAt = dbOwned.get().expiresAt();
+        }
+
+        return cm.equipTag(player.getUniqueId(), def.id(), ownership, expiresAt);
+    }
+
+    /**
+     * Unequips the player's currently active tag, updating active state immediately in memory.
+     */
+    public CompletableFuture<Boolean> unequipTag(Player player) {
+        if (player == null || plugin.getCosmeticManager() == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        return plugin.getCosmeticManager().setCosmeticActive(player.getUniqueId(), CosmeticType.TAG, false);
     }
 }

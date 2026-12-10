@@ -243,6 +243,9 @@ public class CosmeticCommandHandler {
                                     "{TYPE}", featureLabel,
                                     "{DURATION}", finalDurationFormatted);
                         }
+                        if (cosmeticType == CosmeticType.TAG && plugin.getTagGui() != null) {
+                            Bukkit.getScheduler().runTask(plugin, () -> plugin.getTagGui().refreshIfOpen(online));
+                        }
                     }
                 } else {
                     mm.sendMessage(sender, "cosmetics.error", "{PREFIX}&cFailed to save cosmetic entitlement.");
@@ -319,7 +322,19 @@ public class CosmeticCommandHandler {
         }
 
         final String finalFeature = feature;
-        final String finalValue = optionalValue;
+        final String finalValue = optionalValue != null ? optionalValue.toLowerCase() : null;
+
+        if (finalFeature.equals("tag") && finalValue != null) {
+            fun.endcore.escoins.tags.TagManager tm = plugin.getTagManager();
+            if (tm == null || !tm.isValidTag(finalValue)) {
+                String available = tm != null ? String.join(", ", tm.getAllTagIds()) : "None";
+                mm.sendMessage(sender, "tags.invalid-tag",
+                        "{PREFIX}&cInvalid tag '&e{TAG}&c'. Available: &7{TAGS}",
+                        "{TAG}", finalValue,
+                        "{TAGS}", available);
+                return true;
+            }
+        }
 
         resolvePlayerAsync(targetName).thenAccept(optPlayer -> {
             if (optPlayer.isEmpty()) {
@@ -337,6 +352,34 @@ public class CosmeticCommandHandler {
                 default -> CosmeticType.TAG;
             };
             CosmeticManager cm = plugin.getCosmeticManager();
+
+            if (cosmeticType == CosmeticType.TAG && finalValue != null) {
+                cm.removePlayerTag(target.uuid(), finalValue).thenAccept(success -> {
+                    String tagDisplay = finalValue;
+                    if (plugin.getTagManager() != null) {
+                        fun.endcore.escoins.tags.TagDefinition td = plugin.getTagManager().getTag(finalValue);
+                        if (td != null) {
+                            tagDisplay = td.getFormatted();
+                        }
+                    }
+                    mm.sendMessage(sender, "tags.removed-specific",
+                            "{PREFIX}&aRemoved &r{TAG} &atag from &e{PLAYER}&a.",
+                            "{TAG}", tagDisplay,
+                            "{PLAYER}", target.name());
+
+                    Player online = Bukkit.getPlayer(target.uuid());
+                    if (online != null && online.isOnline()) {
+                        mm.sendMessage(online, "tags.target-removed-specific",
+                                "{PREFIX}&cYour &r{TAG} &ctag has been removed.",
+                                "{TAG}", tagDisplay);
+                        if (plugin.getTagGui() != null) {
+                            Bukkit.getScheduler().runTask(plugin, () -> plugin.getTagGui().refreshIfOpen(online));
+                        }
+                    }
+                });
+                return;
+            }
+
             cm.removeCosmetic(target.uuid(), cosmeticType).thenAccept(success -> {
                 mm.sendMessage(sender, "cosmetics.removed",
                         "{PREFIX}&aRemoved &e{TYPE} &afrom &e{PLAYER}&a.",
@@ -348,6 +391,9 @@ public class CosmeticCommandHandler {
                     mm.sendMessage(online, "cosmetics.target-removed",
                             "{PREFIX}&cYour &e{TYPE} &ccosmetic has been removed.",
                             "{TYPE}", cosmeticType.getDisplayName());
+                    if (cosmeticType == CosmeticType.TAG && plugin.getTagGui() != null) {
+                        Bukkit.getScheduler().runTask(plugin, () -> plugin.getTagGui().refreshIfOpen(online));
+                    }
                 }
             });
         });
@@ -521,11 +567,27 @@ public class CosmeticCommandHandler {
                     case PLAYER_GLOW -> "glow";
                     case TAG -> "tag";
                 };
+                if (fixedType == CosmeticType.TAG) {
+                    List<String> list = new ArrayList<>();
+                    list.add(featureName);
+                    list.addAll(getColorsForFeature("tag"));
+                    return list.stream().filter(s -> s.startsWith(args[2].toLowerCase())).toList();
+                }
                 return List.of(featureName).stream().filter(s -> s.startsWith(args[2].toLowerCase())).toList();
             }
             return List.of("glow", "chatcolor", "tag").stream()
                     .filter(s -> s.startsWith(args[2].toLowerCase()))
                     .toList();
+        }
+        if (args.length == 4) {
+            String feature = fixedType == CosmeticType.TAG && args[2].equalsIgnoreCase("tag")
+                    ? "tag"
+                    : (fixedType == null ? normalizeFeature(args[2]) : null);
+            if ("tag".equals(feature)) {
+                return getColorsForFeature("tag").stream()
+                        .filter(s -> s.toLowerCase().startsWith(args[3].toLowerCase()))
+                        .toList();
+            }
         }
         return List.of();
     }

@@ -45,6 +45,10 @@ public abstract class DatabaseManager {
 
     protected abstract String getUpsertCosmeticSql();
 
+    protected abstract String getCreatePlayerTagsTableSql();
+
+    protected abstract String getUpsertPlayerTagSql();
+
     /**
      * Initializes tables and indices.
      */
@@ -69,11 +73,23 @@ public abstract class DatabaseManager {
                 // Column already exists
             }
 
+            // Create player owned tags table (supports owning multiple tags concurrently)
+            boolean playerTagsExisted = doesTableExist(conn, "escore_player_tags");
+            stmt.executeUpdate(getCreatePlayerTagsTableSql());
+            if (!playerTagsExisted) {
+                migrateLegacyTagsFromCosmetics(conn);
+            }
+
             // Create indices
             stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_escoins_players_balance ON escoins_players(balance DESC);");
             stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_escoins_players_name ON escoins_players(username);");
             stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_escoins_tx_player ON escoins_transactions(player_uuid);");
             stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_escore_cosmetics_uuid ON escore_player_cosmetics(uuid);");
+            try {
+                stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_escore_tags_uuid ON escore_player_tags(uuid);");
+            } catch (SQLException ignored) {
+                // Primary key (uuid, tag_id) already indexes uuid
+            }
         }
     }
 
@@ -605,6 +621,167 @@ public abstract class DatabaseManager {
         } catch (SQLException e) {
             if (plugin != null) {
                 plugin.getLogger().log(Level.SEVERE, "Failed to delete expired cosmetics", e);
+            }
+            return 0;
+        }
+    }
+
+    private boolean doesTableExist(Connection conn, String tableName) {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT 1 FROM " + tableName + " LIMIT 1;")) {
+            return true;
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    private void migrateLegacyTagsFromCosmetics(Connection conn) {
+        String selectSql = "SELECT uuid, color, ownership_type, expires_at FROM escore_player_cosmetics WHERE cosmetic_type = ?;";
+        String upsertSql = getUpsertPlayerTagSql();
+        long now = System.currentTimeMillis();
+        try (PreparedStatement psSelect = conn.prepareStatement(selectSql);
+             PreparedStatement psUpsert = conn.prepareStatement(upsertSql)) {
+            psSelect.setString(1, CosmeticType.TAG.getId());
+            try (ResultSet rs = psSelect.executeQuery()) {
+                while (rs.next()) {
+                    String uuid = rs.getString("uuid");
+                    String tagId = rs.getString("color");
+                    String ownStr = rs.getString("ownership_type");
+                    long expiresAtLong = rs.getLong("expires_at");
+                    Long expiresAt = rs.wasNull() ? null : expiresAtLong;
+                    if (tagId == null || tagId.isEmpty()) continue;
+                    if ("TEMPORARY".equalsIgnoreCase(ownStr) && expiresAt != null && expiresAt <= now) {
+                        continue;
+                    }
+                    psUpsert.setString(1, uuid);
+                    psUpsert.setString(2, tagId.toLowerCase());
+                    psUpsert.setString(3, ownStr != null ? ownStr : OwnershipType.PERMANENT.name());
+                    if (expiresAt != null) {
+                        psUpsert.setLong(4, expiresAt);
+                    } else {
+                        psUpsert.setNull(4, Types.BIGINT);
+                    }
+                    psUpsert.addBatch();
+                }
+            }
+            psUpsert.executeBatch();
+        } catch (SQLException e) {
+            if (plugin != null) {
+                plugin.getLogger().log(Level.WARNING, "Failed to migrate legacy tags from escore_player_cosmetics", e);
+            }
+        }
+    }
+
+    /**
+     * Loads all owned tags (permanent and temporary) for a player.
+     */
+    public List<CosmeticEntry> loadPlayerTags(UUID uuid) {
+        List<CosmeticEntry> list = new ArrayList<>();
+        String sql = "SELECT tag_id, ownership_type, expires_at, created_at FROM escore_player_tags WHERE uuid = ?;";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String tagId = rs.getString("tag_id");
+                    if (tagId == null || tagId.isEmpty()) continue;
+
+                    String ownStr = rs.getString("ownership_type");
+                    OwnershipType ownType = OwnershipType.fromString(ownStr);
+                    if (ownType == null) ownType = OwnershipType.PERMANENT;
+
+                    long expiresAtLong = rs.getLong("expires_at");
+                    Long expiresAt = rs.wasNull() ? null : expiresAtLong;
+
+                    Timestamp createdTs = rs.getTimestamp("created_at");
+                    long createdAt = createdTs != null ? createdTs.getTime() : System.currentTimeMillis();
+
+                    list.add(new CosmeticEntry(uuid, CosmeticType.TAG, tagId.toLowerCase(), ownType, expiresAt, false, createdAt));
+                }
+            }
+        } catch (SQLException e) {
+            if (plugin != null) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to load player tags for " + uuid, e);
+            }
+        }
+        return list;
+    }
+
+    /**
+     * Saves or updates an owned tag entitlement for a player.
+     */
+    public boolean savePlayerTag(CosmeticEntry entry) {
+        if (entry == null || entry.color() == null) return false;
+        String sql = getUpsertPlayerTagSql();
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, entry.playerUuid().toString());
+            ps.setString(2, entry.color().toLowerCase());
+            ps.setString(3, entry.ownershipType().name());
+            if (entry.expiresAt() != null) {
+                ps.setLong(4, entry.expiresAt());
+            } else {
+                ps.setNull(4, Types.BIGINT);
+            }
+            ps.executeUpdate();
+            return true;
+        } catch (SQLException e) {
+            if (plugin != null) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to save player tag for " + entry.playerUuid(), e);
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Deletes a specific owned tag from a player.
+     */
+    public boolean deletePlayerTag(UUID uuid, String tagId) {
+        if (uuid == null || tagId == null) return false;
+        String sql = "DELETE FROM escore_player_tags WHERE uuid = ? AND LOWER(tag_id) = LOWER(?);";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, tagId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            if (plugin != null) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to delete player tag " + tagId + " for " + uuid, e);
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Deletes all owned tags for a player.
+     */
+    public boolean deleteAllPlayerTags(UUID uuid) {
+        if (uuid == null) return false;
+        String sql = "DELETE FROM escore_player_tags WHERE uuid = ?;";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            if (plugin != null) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to delete all player tags for " + uuid, e);
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Deletes all expired temporary tags from escore_player_tags.
+     */
+    public int deleteExpiredPlayerTags(long currentMillis) {
+        String sql = "DELETE FROM escore_player_tags WHERE ownership_type = 'TEMPORARY' AND expires_at <= ?;";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, currentMillis);
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            if (plugin != null) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to delete expired player tags", e);
             }
             return 0;
         }
