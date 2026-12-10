@@ -6,7 +6,7 @@
 
     <groupId>fun.endcore</groupId>
     <artifactId>ESCore</artifactId>
-    <version>1.0</version>
+    <version>1.1</version>
     <packaging>jar</packaging>
 
     <name>ESCore</name>
@@ -120,7 +120,7 @@
 
     <build>
         <defaultGoal>clean package</defaultGoal>
-        <finalName>ESCore V1.0</finalName>
+        <finalName>ESCore V1.1</finalName>
         <resources>
             <resource>
                 <directory>src/main/resources</directory>

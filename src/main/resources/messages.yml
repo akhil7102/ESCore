@@ -15,7 +15,7 @@ reload-success: "{PREFIX}&aConfiguration files and systems reloaded successfully
 # ESCore Core Command Messages
 core:
   header: "&8----------------------------------------"
-  version: "&7Version: &ev1.0"
+  version: "&7Version: &ev1.1"
   author: "&7Author: &eAKHILPLAYZYT"
   features: "&7Features: &fCoins &8| &fClearLag &8| &fSpawn &8| &fCosmetics &8| &fTags"
   cmd-reload: "&e/escore reload &7- Reload all configurations"

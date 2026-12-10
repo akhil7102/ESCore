@@ -10,9 +10,9 @@ Combines a **pure premium Coins currency system**, **ultra-low overhead ClearLag
 * **Platform Compatibility**: Designed for Paper (Java 25).
 * **Identity**:
   * Name: `ESCore`
-  * Version: `v1.0`
+  * Version: `v1.1`
   * Author: `AKHILPLAYZYT`
-  * JAR: `ESCore V1.0.jar`
+  * JAR: `ESCore V1.1.jar`
 * **Pure Premium Currency**: 
   * Independent from normal gameplay currency (Vault / EssentialsX money).
   * Does **NOT** register as a Vault economy provider, does not implement Vault Economy, and will never interfere with EssentialsX or EconomyShopGUI.
@@ -138,4 +138,4 @@ mvn clean package
 ```
 
 The output JAR is generated at:
-`target/ESCore V1.0.jar`
+`target/ESCore V1.1.jar`
