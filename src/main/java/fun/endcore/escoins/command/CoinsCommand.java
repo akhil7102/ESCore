@@ -42,7 +42,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
             }
             long balance = plugin.getCoinManager().getBalance(player.getUniqueId());
             mm.sendMessage(player, "coins.balance", "{PREFIX} &7You have &e{BALANCE} Coins&7.",
-                    "{BALANCE}", NumberFormatter.format(balance),
+                    "{BALANCE}", NumberFormatter.formatCoins(balance),
                     "{PLAYER}", player.getName()
             );
             return true;
@@ -79,7 +79,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
             }
             long balance = plugin.getCoinManager().getBalance(player.getUniqueId());
             mm.sendMessage(player, "coins.balance", "{PREFIX} &7You have &e{BALANCE} Coins&7.",
-                    "{BALANCE}", NumberFormatter.format(balance),
+                    "{BALANCE}", NumberFormatter.formatCoins(balance),
                     "{PLAYER}", player.getName()
             );
             return;
@@ -101,7 +101,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
             long balance = plugin.getCoinManager().getBalance(data.uuid());
             mm.sendMessage(sender, "coins.balance-other", "{PREFIX} &e{PLAYER} &7has &e{BALANCE} Coins&7.",
                     "{PLAYER}", data.username(),
-                    "{BALANCE}", NumberFormatter.format(balance)
+                    "{BALANCE}", NumberFormatter.formatCoins(balance)
             );
         });
     }
@@ -163,7 +163,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
 
             boolean success = plugin.getCoinManager().transferCoins(player.getUniqueId(), receiverData.uuid(), amount);
             if (success) {
-                String formattedAmount = NumberFormatter.format(amount);
+                String formattedAmount = NumberFormatter.formatCoins(amount);
                 mm.sendMessage(player, "coins.pay.sender", "{PREFIX} &7You sent &e{AMOUNT} Coins &7to &e{PLAYER}&7.",
                         "{AMOUNT}", formattedAmount,
                         "{PLAYER}", receiverData.username()
@@ -201,7 +201,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
                 mm.sendMessage(sender, "coins.top.entry", "&6#{POSITION} &e{PLAYER} &7- &a{AMOUNT} Coins",
                         "{POSITION}", String.valueOf(entry.rank()),
                         "{PLAYER}", entry.username(),
-                        "{AMOUNT}", NumberFormatter.format(entry.balance())
+                        "{AMOUNT}", NumberFormatter.formatCoins(entry.balance())
                 );
             }
         }
@@ -255,7 +255,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
             boolean success = plugin.getCoinManager().giveCoins(targetUuid, amount, sender.getName());
             if (success) {
                 mm.sendMessage(sender, "coins.give", "{PREFIX} &aAdded &e{AMOUNT} Coins &ato &e{PLAYER}&a.",
-                        "{AMOUNT}", NumberFormatter.format(amount),
+                        "{AMOUNT}", NumberFormatter.formatCoins(amount),
                         "{PLAYER}", resolvedName
                 );
             } else {
@@ -299,14 +299,14 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
             PlayerData data = optData.get();
             long currentBalance = plugin.getCoinManager().getBalance(data.uuid());
             if (currentBalance < amount) {
-                mm.sendMessage(sender, "coins.insufficient", "{PREFIX} &cPlayer only has &e" + NumberFormatter.format(currentBalance) + " &cCoins. Cannot reduce below 0.");
+                mm.sendMessage(sender, "coins.insufficient", "{PREFIX} &cPlayer only has &e" + NumberFormatter.formatCoins(currentBalance) + " &cCoins. Cannot reduce below 0.");
                 return;
             }
 
             boolean success = plugin.getCoinManager().takeCoins(data.uuid(), amount, sender.getName());
             if (success) {
                 mm.sendMessage(sender, "coins.take", "{PREFIX} &cRemoved &e{AMOUNT} Coins &cfrom &e{PLAYER}&c.",
-                        "{AMOUNT}", NumberFormatter.format(amount),
+                        "{AMOUNT}", NumberFormatter.formatCoins(amount),
                         "{PLAYER}", data.username()
                 );
             } else {
@@ -362,7 +362,7 @@ public class CoinsCommand implements CommandExecutor, TabCompleter {
             boolean success = plugin.getCoinManager().setBalance(targetUuid, amount, sender.getName());
             if (success) {
                 mm.sendMessage(sender, "coins.set", "{PREFIX} &aSet &e{PLAYER}'s &abalance to &e{AMOUNT} Coins&a.",
-                        "{AMOUNT}", NumberFormatter.format(amount),
+                        "{AMOUNT}", NumberFormatter.formatCoins(amount),
                         "{PLAYER}", resolvedName
                 );
             } else {

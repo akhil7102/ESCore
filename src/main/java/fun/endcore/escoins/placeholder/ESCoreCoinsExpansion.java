@@ -68,7 +68,7 @@ public class ESCoreCoinsExpansion extends PlaceholderExpansion {
         if (lower.equals("coins_amount_formatted") || lower.equals("coins_balance_formatted") || lower.equals("amount_formatted") || lower.equals("balance_formatted")) {
             if (player == null) return "0";
             long bal = plugin.getCoinManager().getBalance(player.getUniqueId());
-            return NumberFormatter.format(bal);
+            return NumberFormatter.formatCoins(bal);
         }
 
         // %escore_coins_top_<n>_<field>%
@@ -90,7 +90,7 @@ public class ESCoreCoinsExpansion extends PlaceholderExpansion {
             return switch (field) {
                 case "name" -> entry.username();
                 case "amount", "ammount" -> String.valueOf(entry.balance());
-                case "amount_formatted", "ammount_formatted" -> NumberFormatter.format(entry.balance());
+                case "amount_formatted", "ammount_formatted" -> NumberFormatter.formatCoins(entry.balance());
                 default -> null;
             };
         }

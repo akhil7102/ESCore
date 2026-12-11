@@ -35,4 +35,39 @@ class NumberFormatterTest {
         NumberFormatter.configure(" ", 3);
         assertEquals("1 000 000", NumberFormatter.format(1000000));
     }
+
+    @Test
+    void testCompactCoinFormatting() {
+        // Under 1000: plain numbers
+        assertEquals("0", NumberFormatter.formatCoins(0));
+        assertEquals("100", NumberFormatter.formatCoins(100));
+        assertEquals("999", NumberFormatter.formatCoins(999));
+
+        // Thousands with up to 2 decimals, no trailing zeros, no floating-point noise
+        assertEquals("1k", NumberFormatter.formatCoins(1_000L));
+        assertEquals("1k", NumberFormatter.formatCoins(1_001L));
+        assertEquals("1k", NumberFormatter.formatCoins(1_009L));
+        assertEquals("1.01k", NumberFormatter.formatCoins(1_010L));
+        assertEquals("1.05k", NumberFormatter.formatCoins(1_050L));
+        assertEquals("1.1k", NumberFormatter.formatCoins(1_100L));
+        assertEquals("1.23k", NumberFormatter.formatCoins(1_234L));
+        assertEquals("100k", NumberFormatter.formatCoins(100_000L));
+        assertEquals("999.99k", NumberFormatter.formatCoins(999_999L));
+
+        // Millions, Billions, Trillions, Quadrillions, Quintillions
+        assertEquals("1m", NumberFormatter.formatCoins(1_000_000L));
+        assertEquals("1.01m", NumberFormatter.formatCoins(1_010_000L));
+        assertEquals("1.5m", NumberFormatter.formatCoins(1_500_000L));
+        assertEquals("1b", NumberFormatter.formatCoins(1_000_000_000L));
+        assertEquals("2.75b", NumberFormatter.formatCoins(2_750_000_000L));
+        assertEquals("1t", NumberFormatter.formatCoins(1_000_000_000_000L));
+        assertEquals("1q", NumberFormatter.formatCoins(1_000_000_000_000_000L));
+        assertEquals("1qi", NumberFormatter.formatCoins(1_000_000_000_000_000_000L));
+        assertEquals("9.22qi", NumberFormatter.formatCoins(Long.MAX_VALUE));
+
+        // Negative values
+        assertEquals("-100", NumberFormatter.formatCoins(-100L));
+        assertEquals("-1k", NumberFormatter.formatCoins(-1_000L));
+        assertEquals("-1.1k", NumberFormatter.formatCoins(-1_100L));
+    }
 }

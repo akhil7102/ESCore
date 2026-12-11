@@ -99,7 +99,7 @@ Combines a **pure premium Coins currency system**, **ultra-low overhead ClearLag
 | :--- | :--- |
 | `%escore_coins_rank%` | Player's server-wide rank position (e.g. `#1`, `#2`, `#15`, returns `---` if unranked) |
 | `%escore_coins_amount%` | Player's current coin balance (e.g. `500`) |
-| `%escore_coins_amount_formatted%` | Formatted player coin balance (e.g. `500` or `1.5K`) |
+| `%escore_coins_amount_formatted%` | Formatted player coin balance (e.g. `500` or `1.5k`) |
 | `%escore_coins_balance%` | Alias for player balance as raw integer |
 | `%escore_coins_balance_formatted%` | Formatted player balance |
 | `%escore_coins_top_<n>_name%` | Username at rank `<n>` (returns `---` if unoccupied) |
