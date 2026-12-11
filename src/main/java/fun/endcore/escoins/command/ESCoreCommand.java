@@ -61,7 +61,7 @@ public class ESCoreCommand implements CommandExecutor, TabCompleter {
 
         // Default: Show plugin information and commands
         mm.sendMessage(sender, "core.header", "&8&m----------------&r &b&lESCore &8&m----------------");
-        mm.sendMessage(sender, "core.version", "&7Version: &ev1.1");
+        mm.sendMessage(sender, "core.version", "&7Version: &ev1.2");
         mm.sendMessage(sender, "core.author", "&7Author: &eAKHILPLAYZYT");
         fun.endcore.escoins.clearlag.ClearLagManager clm = plugin.getClearLagManager();
         boolean clmEnabled = clm != null && clm.isEnabled();
