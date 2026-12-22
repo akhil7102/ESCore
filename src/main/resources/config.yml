@@ -211,15 +211,6 @@ cosmetics:
       - light_purple
       - dark_purple
 
-# BuiltByBit Update Notifier Settings
-update-checker:
-  enabled: true
-  interval-seconds: 60
-  notify-console: true
-  notify-admins: true
-  first-check-save-baseline: true
-  timeout-seconds: 10
-
 # Debug Options
 debug:
   cosmetics: false

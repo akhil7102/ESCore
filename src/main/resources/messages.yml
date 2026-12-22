@@ -28,7 +28,6 @@ core:
   cmd-glow: "&e/glow <on|off> &7- Toggle player glow"
   cmd-chatcolor: "&e/chatcolor <on|off> &7- Toggle chat color"
   cmd-cc: "&e/cc &7- Chat color cosmetic shortcuts"
-  cmd-update: "&e/escore update <check|status> &7- BuiltByBit update checker"
   footer: "&8----------------------------------------"
 
 # ESCore Unified Give Command Hints
@@ -215,27 +214,3 @@ tags:
     empty-lore:
       - "&7You do not own any tags yet."
       - "&7Unlock tags from crates or the shop!"
-
-# BuiltByBit Update Notifier Messages
-update:
-  no-new: "{PREFIX}&aNo new Core SMP updates were found."
-  check-started: "{PREFIX}&7Checking BuiltByBit for updates..."
-  check-in-progress: "{PREFIX}&7An update check is already in progress..."
-  failed: "{PREFIX}&cCould not check BuiltByBit for updates: &e{REASON}"
-  baseline-saved: "{PREFIX}&aUpdate checker baseline established: &e{TITLE}"
-  not-available: "{PREFIX}&cUpdate checker is currently disabled or unavailable."
-  chat-notify:
-    - "&8&m--------------------------------"
-    - "&b&lEsCore &8» &fA new Core SMP update is available!"
-    - "&fUpdate: &e{UPDATE_TITLE}"
-    - "&fPublished: &7{UPDATE_DATE}"
-    - "&fView: &b{UPDATE_URL}"
-    - "&8&m--------------------------------"
-  status-header: "&8&m----------------&r &b&lEsCore Update Checker &8&m----------------"
-  status-enabled: "&7Status: &r{STATUS}"
-  status-interval: "&7Interval: &e{INTERVAL} seconds"
-  status-last-check: "&7Last Check: &e{LAST_CHECK}"
-  status-last-update: "&7Last Update: &e{TITLE}"
-  status-last-date: "&7Last Update Date: &7{DATE}"
-  status-next-check: "&7Next Check: &e{NEXT_CHECK}"
-  status-footer: "&8&m----------------------------------------------------"

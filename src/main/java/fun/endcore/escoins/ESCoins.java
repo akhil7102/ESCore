@@ -44,7 +44,6 @@ public class ESCoins extends JavaPlugin {
     private fun.endcore.escoins.cosmetics.CosmeticManager cosmeticManager;
     private fun.endcore.escoins.tags.TagManager tagManager;
     private fun.endcore.escoins.tags.TagGui tagGui;
-    private fun.endcore.escoins.update.UpdateChecker updateChecker;
     private ESCoinsAPI api;
 
     private ESCoreCoinsExpansion escoreExpansion;
@@ -117,10 +116,6 @@ public class ESCoins extends JavaPlugin {
             int pluginId = 34282;
             new Metrics(this, pluginId);
 
-            // 12. BuiltByBit Update Notifier
-            this.updateChecker = new fun.endcore.escoins.update.UpdateChecker(this);
-            this.updateChecker.start();
-
             long elapsed = System.currentTimeMillis() - startTime;
             getLogger().info("ESCore v" + getDescription().getVersion() + " enabled successfully in " + elapsed + "ms!");
 
@@ -170,12 +165,6 @@ public class ESCoins extends JavaPlugin {
         if (tagManager != null) {
             tagManager.stop();
             tagManager = null;
-        }
-
-        // Stop Update Checker
-        if (updateChecker != null) {
-            updateChecker.stop();
-            updateChecker = null;
         }
 
         // Save safe logout locations for all currently online players before shutting down database
@@ -339,9 +328,6 @@ public class ESCoins extends JavaPlugin {
         if (tagManager != null) {
             tagManager.reloadConfig();
         }
-        if (updateChecker != null) {
-            updateChecker.reloadConfig();
-        }
 
         getLogger().info("ESCore configuration reloaded.");
     }
@@ -464,10 +450,6 @@ public class ESCoins extends JavaPlugin {
 
     public fun.endcore.escoins.tags.TagGui getTagGui() {
         return tagGui;
-    }
-
-    public fun.endcore.escoins.update.UpdateChecker getUpdateChecker() {
-        return updateChecker;
     }
 
     public boolean isDebugCosmeticsEnabled() {

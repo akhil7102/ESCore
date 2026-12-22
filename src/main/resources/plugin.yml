@@ -80,7 +80,6 @@ permissions:
       escoins.balance.others: true
       escoins.clearlag: true
       escore.cosmetics.admin: true
-      escore.update.admin: true
       escore.glow.toggle: true
       escore.chatcolor.toggle: true
       escore.tag.toggle: true
@@ -115,15 +114,3 @@ permissions:
   escoins.chat.color:
     description: Allows using color codes in chat messages
     default: op
-  escore.update.notify:
-    description: Allows receiving BuiltByBit update notifications
-    default: op
-  escore.update.check:
-    description: Allows forcing an immediate BuiltByBit update check
-    default: op
-  escore.update.admin:
-    description: Full administrative access to BuiltByBit update checker
-    default: op
-    children:
-      escore.update.notify: true
-      escore.update.check: true

@@ -53,10 +53,6 @@ public class ESCoreCommand implements CommandExecutor, TabCompleter {
             if (sub.equals("remove") || sub.equals("take") || sub.equals("clear")) {
                 return cosmeticHandler.handleRemove(sender, args, null);
             }
-
-            if (sub.equals("update") || sub.equals("updates")) {
-                return handleUpdateCommand(sender, args);
-            }
         }
 
         // Default: Show plugin information and commands
@@ -71,7 +67,6 @@ public class ESCoreCommand implements CommandExecutor, TabCompleter {
             mm.sendMessage(sender, "core.cmd-reload", "&e/escore reload &7- Reload all configurations");
             mm.sendMessage(sender, "core.cmd-give", "&e/escore give <player> <glow|chatcolor|tag> <value> <perm|temp [duration]>");
             mm.sendMessage(sender, "core.cmd-remove", "&e/escore remove <player> <glow|chatcolor|tag>");
-            mm.sendMessage(sender, "core.cmd-update", "&e/escore update <check|status> &7- BuiltByBit update checker");
         }
         mm.sendMessage(sender, "core.cmd-glow", "&e/glow <on|off> &7- Toggle player glow");
         mm.sendMessage(sender, "core.cmd-chatcolor", "&e/chatcolor <on|off> &7- Toggle chat color");
@@ -89,58 +84,12 @@ public class ESCoreCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
-    private boolean handleUpdateCommand(CommandSender sender, String[] args) {
-        MessageManager mm = plugin.getMessageManager();
-        fun.endcore.escoins.update.UpdateChecker uc = plugin.getUpdateChecker();
-        if (uc == null) {
-            mm.sendMessage(sender, "update.not-available", "{PREFIX}&cUpdate checker is not available.");
-            return true;
-        }
-
-        if (args.length == 1 || args[1].equalsIgnoreCase("status")) {
-            if (!sender.hasPermission("escore.update.admin") && !sender.hasPermission("escoins.admin") && !sender.isOp()) {
-                mm.sendMessage(sender, "no-permission", "{PREFIX}&cYou do not have permission to execute this command.");
-                return true;
-            }
-            uc.sendStatus(sender);
-            return true;
-        }
-
-        if (args[1].equalsIgnoreCase("check")) {
-            if (!sender.hasPermission("escore.update.check") && !sender.hasPermission("escore.update.admin") && !sender.hasPermission("escoins.admin") && !sender.isOp()) {
-                mm.sendMessage(sender, "no-permission", "{PREFIX}&cYou do not have permission to execute this command.");
-                return true;
-            }
-            uc.forceCheck(sender);
-            return true;
-        }
-
-        // Default: Show status
-        uc.sendStatus(sender);
-        return true;
-    }
-
     @Override
     public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         if (args.length > 1) {
             String sub = args[0].toLowerCase();
             if (sub.equals("give") || sub.equals("remove") || sub.equals("take") || sub.equals("clear")) {
                 return cosmeticHandler.onTabComplete(sender, args, null);
-            }
-
-            if (sub.equals("update") || sub.equals("updates")) {
-                if (args.length == 2) {
-                    List<String> options = new ArrayList<>();
-                    if (sender.hasPermission("escore.update.admin") || sender.hasPermission("escoins.admin") || sender.isOp()) {
-                        options.add("status");
-                    }
-                    if (sender.hasPermission("escore.update.check") || sender.hasPermission("escore.update.admin") || sender.hasPermission("escoins.admin") || sender.isOp()) {
-                        options.add("check");
-                    }
-                    String current = args[1].toLowerCase();
-                    return options.stream().filter(s -> s.startsWith(current)).toList();
-                }
-                return List.of();
             }
         }
 
@@ -150,9 +99,6 @@ public class ESCoreCommand implements CommandExecutor, TabCompleter {
                 options.add("reload");
                 options.add("give");
                 options.add("remove");
-            }
-            if (sender.hasPermission("escore.update.admin") || sender.hasPermission("escore.update.check") || sender.hasPermission("escoins.admin") || sender.isOp()) {
-                options.add("update");
             }
             options.add("version");
             options.add("help");

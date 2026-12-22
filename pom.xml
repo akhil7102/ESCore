@@ -101,14 +101,6 @@
             <scope>compile</scope>
         </dependency>
 
-        <!-- Jsoup HTML Parser for Update Checker -->
-        <dependency>
-            <groupId>org.jsoup</groupId>
-            <artifactId>jsoup</artifactId>
-            <version>1.18.3</version>
-            <scope>compile</scope>
-        </dependency>
-
         <!-- JUnit 5 for Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -147,10 +139,6 @@
                             <shadedPattern>fun.endcore.escoins.metrics</shadedPattern>
                         </relocation>
                         <relocation>
-                            <pattern>org.jsoup</pattern>
-                            <shadedPattern>fun.endcore.escoins.libs.jsoup</shadedPattern>
-                        </relocation>
-                        <relocation>
                             <pattern>com.zaxxer.hikari</pattern>
                             <shadedPattern>fun.endcore.escoins.libs.hikari</shadedPattern>
                         </relocation>
@@ -168,18 +156,6 @@
                             <includes>
                                 <include>**</include>
                             </includes>
-                        </filter>
-                        <filter>
-                            <artifact>org.jsoup:jsoup</artifact>
-                            <excludes>
-                                <exclude>org/jsoup/safety/**</exclude>
-                                <exclude>org/jsoup/helper/HttpConnection*</exclude>
-                                <exclude>org/jsoup/helper/W3CDom*</exclude>
-                                <exclude>org/jsoup/helper/Authentication*</exclude>
-                                <exclude>org/jsoup/helper/CookieUtil*</exclude>
-                                <exclude>org/jsoup/helper/RequestAuth*</exclude>
-                                <exclude>META-INF/versions/**</exclude>
-                            </excludes>
                         </filter>
                         <filter>
                             <artifact>*:*</artifact>
